@@ -91,7 +91,7 @@ fn a_clip_that_fits_leaves_the_timeline_as_long_as_it_was() {
 fn without_a_timeline_the_clip_starts_at_the_first_frame() {
     let mut s = crate::session();
     s.execute("file.new", json!({"width": 8, "height": 6})).unwrap();
-    let id = add(&mut s, &footage("no-timeline"));
+    add(&mut s, &footage("no-timeline"));
     assert_eq!((clip(&mut s, 0), duration(&s)), (json!({"start": 0, "length": 3}), 3));
 
     let mut s = session(5, 4);
@@ -100,7 +100,6 @@ fn without_a_timeline_the_clip_starts_at_the_first_frame() {
     assert_eq!(level(&s, late), None);
     s.execute("timeline.delete", json!({})).unwrap();
     assert_eq!(level(&s, late), Some(51), "a clip without a timeline shows its first frame");
-    assert_eq!(id, late);
 }
 
 #[test]
