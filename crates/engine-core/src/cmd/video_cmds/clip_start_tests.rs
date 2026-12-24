@@ -158,6 +158,18 @@ fn frame_commands_act_on_the_frame_shown() {
     assert_eq!(frame_count(&s, id), 4);
 }
 
+/// After the clip's end its last frame shows, so the commands act on that one.
+#[test]
+fn past_the_end_frame_commands_act_on_the_last_frame() {
+    let mut s = session(9, 1);
+    let id = add(&mut s, &footage("past-end"));
+    go_to(&mut s, 7);
+    s.execute("layer.videoLayers.deleteFrame", json!({})).unwrap();
+    assert_eq!(levels(&mut s, id, 0..5), [None, Some(51), Some(102), Some(102), Some(102)]);
+    s.execute("layer.videoLayers.duplicateFrame", json!({})).unwrap();
+    assert_eq!((frame_count(&s, id), duration(&s)), (3, 9));
+}
+
 #[test]
 fn render_video_has_the_clip_only_from_its_start() {
     let mut s = session(4, 2);
