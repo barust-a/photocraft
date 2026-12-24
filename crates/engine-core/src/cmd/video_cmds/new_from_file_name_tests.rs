@@ -62,7 +62,11 @@ fn a_layer_named_after_its_file_keeps_its_name_and_the_new_one_still_reloads() {
     let path = footage("reload");
     let mut s = session();
     let old = add_video(&mut s, &path);
-    s.active_mut().unwrap().doc.layer_mut(old).unwrap().name = "vf30 1".into();
+    s.edit("Name", |doc, _| {
+        doc.layer_mut(old).unwrap().name = "vf30 1".into();
+        Ok(())
+    })
+    .unwrap();
     let new = add_video(&mut s, &path);
     assert_eq!((name(&s, old), name(&s, new)), ("vf30 1".to_string(), "Layer 1".to_string()));
     s.execute("layer.videoLayers.reloadFrame", json!({})).unwrap();
