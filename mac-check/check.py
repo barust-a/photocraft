@@ -10,10 +10,13 @@ names = lambda: [l["name"] for l in layers()]
 layer = lambda n: next(l for l in layers() if l["name"] == n)
 pause = lambda: time.sleep(0.8)
 
-def key(name):
-    try: c("ui.key", key=name)
-    except RuntimeError as e: print("   key", name, str(e)[:120])  # the dialog closed while the key was queued
-    pause()
+def close_dialog(name):
+    """Presses `name` until no dialog is open: a dialog's first Escape only leaves its field."""
+    for _ in range(3):
+        try: c("ui.key", key=name)
+        except RuntimeError as e: print("   key", name, str(e)[:120])  # the dialog closed while the key was queued
+        time.sleep(1.2)
+        if not c("ui.inspect")["dialogs"]: return
 
 def tree():
     out = []
@@ -77,10 +80,11 @@ def flatten():
     def refused():
         try: names(); return False
         except RuntimeError as e: return "modal dialog" in str(e)
-    menu("layer.flattenImage"); pause(); asked = refused(); key("Escape"); cancelled = len(names())
-    menu("layer.flattenImage"); pause(); asked = asked and refused(); key("Enter"); done = len(names())
+    menu("layer.flattenImage"); pause(); asked = refused(); close_dialog("Escape"); cancelled = len(names())
+    menu("layer.flattenImage"); pause(); asked = asked and refused(); close_dialog("Enter"); done = len(names())
     return asked and (cancelled, done) == (n, 1), (asked, n, cancelled, done)
 
+close_dialog("Escape")
 failed = 0
 for title, check in [("30463 arrange", arrange), ("30544 via copy", via_copy), ("30571 link", link), ("30500 delete hidden", delete_hidden), ("30607 filter mask", filter_mask), ("30510 + 30650 mask menus", mask_menus), ("30584 flatten", flatten), ("30534 paste style (last: its dialog stays open)", paste_style)]:
     try: ok, info = check()
