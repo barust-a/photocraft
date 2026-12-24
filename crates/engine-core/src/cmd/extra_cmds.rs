@@ -4,6 +4,8 @@
 //! Delete Hidden / Empty Layers, Ungroup, Hide/Show Layers, Show Only This Layer (⌥-click an eye),
 //! Average and Clouds.
 
+use std::collections::HashSet;
+
 use photocraft_algo::selection as sel;
 use photocraft_doc::{Document, Layer, LayerContent, LayerId, LayerMask};
 use photocraft_geom::Rect;
@@ -868,8 +870,38 @@ fn set_all_effects(s: &mut Session, enabled: bool) -> Result<Value> {
     Ok(Value::Null)
 }
 
-/// Remove every layer matching `pred` (whole subtrees), keeping at least one layer.
-fn delete_where(s: &mut Session, label: &str, pred: fn(&Layer) -> bool) -> Result<Value> {
+/// Layer › Delete › Hidden Layers.
+fn delete_hidden_layers(s: &mut Session) -> Result<Value> {
+    let hidden = |layer: &Layer| !layer.visible;
+    let next = s.active().and_then(|st| active_after_delete(st, hidden));
+    delete_where(s, "Delete Hidden Layers", hidden, next)
+}
+
+/// The layer that becomes active when the active one goes with the layers `gone` picks (#30500): a selected layer that
+/// stays, else the nearest one that stays below it in the Layers panel, else above it.
+fn active_after_delete(st: &crate::DocState, gone: fn(&Layer) -> bool) -> Option<LayerId> {
+    let active = st.active_layer?;
+    let removed: HashSet<LayerId> = st.doc.walk().iter().filter(|(_, _, layer)| gone(layer)).flat_map(|(_, _, layer)| ids_within(layer)).collect();
+    let stays = |id: &LayerId| !removed.contains(id);
+    if let Some(selected) = st.selected_layers().iter().copied().find(stays) {
+        return Some(selected);
+    }
+    let every: Vec<LayerId> = st.doc.walk().iter().map(|(_, _, layer)| layer.id).collect();
+    let rows = crate::layer_multi_cmds::layers_top_down(&st.doc, &every);
+    let at = rows.iter().position(|id| *id == active)?;
+    let (above, below) = rows.split_at(at);
+    below.iter().copied().find(stays).or_else(|| above.iter().rev().copied().find(stays))
+}
+
+/// `layer` and every layer inside it.
+fn ids_within(layer: &Layer) -> Vec<LayerId> {
+    let inside = layer.children().into_iter().flatten().flat_map(ids_within);
+    std::iter::once(layer.id).chain(inside).collect()
+}
+
+/// Deletes the layers `pred` picks (whole subtrees), keeping at least one layer. When the active layer is among them
+/// `next` becomes active (`None`: the top layer).
+fn delete_where(s: &mut Session, label: &str, pred: fn(&Layer) -> bool, next: Option<LayerId>) -> Result<Value> {
     let n = s.edit(label, |doc, active| {
         fn rec(ls: &mut Vec<Layer>, pred: fn(&Layer) -> bool) -> usize {
             let before = ls.len();
@@ -896,7 +928,7 @@ fn delete_where(s: &mut Session, label: &str, pred: fn(&Layer) -> bool) -> Resul
         crate::clip_group::settle(doc, &[], &before, false);
         crate::variables_cmds::drop_unbound(doc, &bound);
         if active.is_none_or(|id| doc.layer(id).is_none()) {
-            *active = doc.top_layer();
+            *active = next.filter(|id| doc.layer(*id).is_some()).or_else(|| doc.top_layer());
         }
         Ok(n)
     })?;
@@ -1243,6 +1275,16 @@ pub(crate) fn rasterize_all(s: &mut Session) -> Result<Value> {
     Ok(json!({"rasterized": n}))
 }
 
+/// The scale, in percent, that keeps the printed size of something copied at `from` ppi in a document at `to` ppi.
+fn size_percent(from: f32, to: f32) -> f64 {
+    // Files store the resolution rounded: such a difference is no other resolution.
+    if (from - to).abs() < 0.01 {
+        return 100.0;
+    }
+    let percent = f64::from(to) / f64::from(from) * 100.0;
+    if percent.is_finite() && percent > 0.0 { percent } else { 100.0 }
+}
+
 // ---------- registry ----------
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -1390,6 +1432,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 excluded_channels: l.excluded_channels,
                 mode: d.doc.mode,
                 patterns,
+                resolution_dpi: d.doc.resolution_dpi,
             };
             *s.style_clipboard = Some(style);
             Ok(Value::Null)
@@ -1439,6 +1482,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     // Pasted in Photoshop's canonical kind order whatever order the clipboard held
                     // (drop shadow last); same-kind instances keep their relative order.
                     photocraft_doc::sort_effects_canonical(&mut fx.items);
+                    crate::image_cmds::scale_effects_rounded(&mut fx, size_percent(style.resolution_dpi, doc.resolution_dpi));
                     // Blend If's Gray range carries over to any mode; its channel ranges and the
                     // channel restrictions only to the mode they were set in.
                     let same_mode = style.mode == mode;
@@ -1533,12 +1577,12 @@ pub fn specs() -> Vec<CommandSpec> {
             has_layer,
             |s, p| rasterize(s, p, Some("smart"))
         ),
-        spec!("layer.delete.hiddenLayers", "Hidden Layers", &["Layer", "Delete"], None, "{}", has_doc, |s, _| delete_where(s, "Delete Hidden Layers", |l| !l
-            .visible)),
+        spec!("layer.delete.hiddenLayers", "Hidden Layers", &["Layer", "Delete"], None, "{}", has_doc, |s, _| delete_hidden_layers(s)),
         spec!("file.scripts.deleteAllEmptyLayers", "Delete All Empty Layers", &["File", "Scripts"], None, "{}", has_doc, |s, _| delete_where(
             s,
             "Delete All Empty Layers",
-            is_empty_layer
+            is_empty_layer,
+            None
         )),
         spec!(
             "layer.ungroupLayers",
@@ -1593,6 +1637,10 @@ mod layer_from_background_visible_tests;
 mod tests;
 
 #[cfg(test)]
+#[path = "../layer_delete_hidden_active_tests.rs"]
+mod layer_delete_hidden_active_tests;
+
+#[cfg(test)]
 #[path = "layer_from_background_history_tests.rs"]
 mod layer_from_background_history_tests;
 
@@ -1603,3 +1651,7 @@ mod layer_from_background_dialog_tests;
 #[cfg(test)]
 #[path = "layer_from_background_greyed_mode_tests.rs"]
 mod layer_from_background_greyed_mode_tests;
+
+#[cfg(test)]
+#[path = "paste_style_resolution_tests.rs"]
+mod paste_style_resolution_tests;

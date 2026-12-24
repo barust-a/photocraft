@@ -624,6 +624,7 @@ pub(crate) const PROMPTS: &[PromptRow] = &[
     delete_brush_group_alert::answer,
     delete_group_alert::answer,
     delete_layer_prompt::answer,
+    delete_layer_comp_prompt::answer,
     mask_trash_prompt::answer,
     disk_change_prompt::answer,
     rasterize_prompt::answer,
@@ -642,6 +643,7 @@ pub(crate) const PROMPTS: &[PromptRow] = &[
     assign_profile_layers_alert::answer,
     convert_profile_adjustment_alert::answer,
     convert_layers_filters_prompt::answer,
+    flatten_hidden_alert::answer,
     mode_change_vibrance::answer,
     grayscale_mode_prompt::answer,
     preset_group_prompt::answer,
@@ -1080,6 +1082,7 @@ mod define_pattern_dialog_tests;
 mod define_pattern_empty_name_tests;
 pub(crate) mod delete_brush_group_alert;
 pub mod delete_group_alert;
+pub(crate) mod delete_layer_comp_prompt;
 pub mod delete_layer_prompt;
 pub mod discard_ui;
 pub mod disk_change_prompt;
@@ -1233,3 +1236,6 @@ mod convert_layers_filters_prompt_tests;
 mod convert_profile_adjustment_alert;
 #[cfg(test)]
 mod convert_profile_adjustment_alert_tests;
+pub(crate) mod flatten_hidden_alert;
+#[cfg(test)]
+mod flatten_hidden_alert_tests;
