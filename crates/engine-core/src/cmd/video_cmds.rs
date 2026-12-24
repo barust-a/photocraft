@@ -149,9 +149,13 @@ fn make_room_for_clip(t: &mut Timeline, start: usize, frames: usize) -> Result<(
     Ok(())
 }
 
-/// Edit the frame the active video layer shows at the playhead. Refused where its clip has not started.
+/// Edit the frame the active video layer shows, as [`sync`] picks it. Refused where its clip has not started.
 fn edit_frame(s: &mut Session, label: &str, f: impl FnOnce(&mut VideoData, usize) -> Result<()>) -> Result<Value> {
-    edit_video(s, label, |v, at| f(v, at.ok_or_else(|| EngineError::Other("the video layer's clip has not started at the playhead".into()))?))
+    edit_video(s, label, |v, at| {
+        let at = at.ok_or_else(|| EngineError::Other("the video layer's clip has not started at the playhead".into()))?;
+        let shown = at.min(v.frames.len().saturating_sub(1));
+        f(v, shown)
+    })
 }
 
 /// Edit the active video layer's [`VideoData`], then re-sync the displayed frame. `f` also gets the frame at the
@@ -645,9 +649,7 @@ fn reload_frame(s: &mut Session, _p: &Value) -> Result<Value> {
     // The footage path is stored in the document.
     let file = crate::doc_path::resolve(&path).map_err(|why| crate::doc_path::refusal("the footage", &path, why))?;
     let Footage { mut frames, warnings, .. } = load_frames(&file.to_string_lossy(), fmt, &footage_import_options(s))?;
-    let mut out = edit_frame(s, "Reload Frame", move |v, cur| {
-        // The frame the layer shows at the playhead, as `sync` picks it.
-        let at = cur.min(v.frames.len().saturating_sub(1));
+    let mut out = edit_frame(s, "Reload Frame", move |v, at| {
         if at >= frames.len() {
             return Err(EngineError::BadParams {
                 cmd: "layer.videoLayers.reloadFrame".into(),
