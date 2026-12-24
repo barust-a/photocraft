@@ -125,11 +125,13 @@ fn paint_before_the_start_changes_no_frame() {
     let id = add(&mut s, &footage("paint"));
     go_to(&mut s, 1);
     let grey = level(&s, id);
-    s.active_mut().unwrap().doc.layer_mut(id).unwrap().content = LayerContent::Raster({
+    s.edit("Paint", |doc, _| {
         let mut painted = Surface::new(photocraft_color::PixelFormat::RGBA8);
         painted.fill_rect(Rect::new(0, 0, 8, 6), &[1.0; 4]);
-        painted
-    });
+        doc.layer_mut(id).unwrap().content = LayerContent::Raster(painted);
+        Ok(())
+    })
+    .unwrap();
     assert_eq!((grey, level(&s, id)), (None, Some(255)));
     assert_eq!(levels(&mut s, id, 1..6), [None, None, Some(51), Some(102), Some(204)]);
 }
