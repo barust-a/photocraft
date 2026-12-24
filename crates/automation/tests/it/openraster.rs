@@ -120,7 +120,7 @@ fn a_save_without_the_location_leaves_the_document_its_own_file() {
     exec(&mut h, "layer.new.layer", json!({}));
 
     let without_location = photocraft_io::ExportOptions { remove_location: true, ..Default::default() };
-    h.save(&share, &without_location).unwrap();
+    h.save(None, Some(std::path::Path::new(&share)), None, &without_location).unwrap();
     assert!(std::path::Path::new(&share).exists());
     let st = h.session.active().unwrap();
     assert_eq!((st.path.as_deref(), st.is_dirty()), (Some(own.as_str()), true));
