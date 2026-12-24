@@ -548,9 +548,12 @@ fn new_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let n = frames.len();
     let id = s.edit("New Video Layer from File", |doc, active| {
         store(doc);
-        let timeline = doc.timeline.get_or_insert_with(|| Timeline::new(n, fps));
-        let start = timeline.current;
-        make_room_for_clip(timeline, start, n)?;
+        let start = doc.timeline.as_ref().map_or(0, |t| t.current);
+        if doc.timeline.is_none() {
+            doc.timeline = Some(Timeline::new(n, fps));
+        } else if let Some(t) = &mut doc.timeline {
+            make_room_for_clip(t, start, n)?;
+        }
         let name = doc.next_layer_name(std::path::Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Video"));
         let mut l = Layer::raster(name, fmt);
         let mut v = VideoData::new(frames, fps);
