@@ -30,7 +30,7 @@ fn footage(test: &str) -> String {
 #[test]
 fn indexed_and_bitmap_documents_refuse_it_before_reading_the_file() {
     let bitmap = converted("gray", "image.mode.bitmap", json!({"method": "threshold"}));
-    let indexed = converted("rgb", "image.mode.indexed", json!({}));
+    let indexed = converted("rgb", "image.mode.indexedColor", json!({}));
     for (mut s, reason) in [(bitmap, "not available in Bitmap mode"), (indexed, "not available in Indexed Color mode")] {
         assert!(!s.is_enabled(NEW), "{reason}");
         let before = s.active().unwrap().doc.clone();
@@ -62,7 +62,7 @@ fn other_modes_take_the_layer_and_keep_their_mode_and_depth() {
 #[test]
 fn it_needs_a_document_and_comes_back_after_leaving_indexed_color() {
     assert!(!crate::session().is_enabled(NEW));
-    let mut s = converted("rgb", "image.mode.indexed", json!({}));
+    let mut s = converted("rgb", "image.mode.indexedColor", json!({}));
     s.execute("edit.undo", json!({})).unwrap();
     assert!(s.is_enabled(NEW));
 }
