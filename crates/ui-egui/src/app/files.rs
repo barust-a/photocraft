@@ -1021,12 +1021,20 @@ impl PhotocraftApp {
         let state = self.session.active().ok_or_else(no_document)?;
         self.check_mockup_export(&state.doc, &target, true)
             .map_err(|message| EngineError::Automation { code: AutomationErrorCode::InvalidParameters, message })?;
-        let copy = mockup_export_loses_editability(&state.doc, &target);
+        // A file without the location is a copy: the open document keeps it, and Save must not write over the copy.
+        let copy = choices.remove_location || mockup_export_loses_editability(&state.doc, &target);
         let reply = |path: &str, warnings: &[String]| json!({"path": path, "warnings": warnings});
         // The document's file is where the write lands, not the request path: File › Save writes the
         // recorded path itself, and a root-relative one names a file in the working directory (#21863).
         // Read now, so a write root changed while a background save runs doesn't move it.
         let location = self.services.automation_write_location.as_ref().and_then(|locate| locate(&target));
+        let own_file = |own: &str| photocraft_engine::file_cmds::same_file(location.as_deref().unwrap_or(&target), own);
+        if choices.remove_location && state.path.as_deref().is_some_and(own_file) {
+            return Err(EngineError::Automation {
+                code: AutomationErrorCode::InvalidParameters,
+                message: "`removeLocation` saves a copy, so it needs another `path` than the document's own file".into(),
+            });
+        }
         // Only the target is granted: a linked smart object's stored path is document data, so
         // PSD export writes that layer as pixels instead of embedding the file.
         let mut settings = ExportSettings { read_linked_files: false, ..choices.apply(self.save_settings()) };
