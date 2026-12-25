@@ -184,7 +184,8 @@ fn applying_the_applied_comp_again_highlights_it() {
 
     comps_ui::clear_selection(h.state_mut());
     let steps = json!([["layerComp.apply", {"comp": "Warm"}], ["layerComp.apply", {"comp": "Missing"}]]);
-    h.state_mut().run("file.scripts.browse", json!({"steps": steps})).unwrap_err();
+    let ran = h.state_mut().run("file.scripts.browse", json!({"steps": steps})).unwrap();
+    assert_eq!(ran["ok"], false, "{ran}");
     assert_eq!(comps_ui::highlighted(h.state()), Some(warm), "and in a script that fails later");
 }
 
