@@ -7,13 +7,14 @@
 
 use craft::ui::contract::Bind;
 use craft::ui::dialog::Alert;
-use craft::ui::patterns::form_dialogs::{DialogFields, Param, ParamDialog, ParamKind, ParamResult};
+use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, Param, ParamDialog, ParamKind, ParamResult};
 use craft::ui::runtime::env::Label;
 use craft::ui::runtime::memory::{SaveKey, set_saved_value};
 use serde_json::{Value, json};
 
 use super::pen_pending;
 use crate::PhotocraftApp;
+use crate::dialogs::blend_options::{PRESERVE, forced_preserve_transparency, preserve_row, remembered_preserve};
 use crate::state::Tool;
 
 /// The commands this family's dialogs run.
@@ -82,24 +83,59 @@ fn make_selection_params(app: &PhotocraftApp) -> Vec<Param> {
     ]
 }
 
+/// What Fill Path can fill with, in the dialog's order: (`path.fill` contents, label).
+pub(super) const FILL_CONTENTS: [(&str, &str); 7] = [
+    ("foreground", "Foreground Color"),
+    ("background", "Background Color"),
+    ("color", "Color…"),
+    ("history", "History"),
+    ("black", "Black"),
+    ("gray", "50% Gray"),
+    ("white", "White"),
+];
+
+/// The Fill Path dialog (#29204): Contents, Blending and Rendering.
 fn fill_params(app: &PhotocraftApp) -> Vec<Param> {
-    let fg = app.session.tools.foreground;
+    // Fill Path paints the layer's pixels whatever the Channels panel targets.
+    let forced = forced_preserve_transparency(app, &Value::Null);
     vec![
-        Param::new("color", tl!("Color:").to_string(), ParamKind::color(Some([fg[0], fg[1], fg[2]]))),
+        Param::section(tl!("Contents").to_string()),
+        fill_contents(app),
+        Param::section(tl!("Blending").to_string()),
         Param::new("opacity", tl!("Opacity:").to_string(), ParamKind::number(Some(0.0), Some(100.0), 100.0, 1.0, 0)),
+        preserve_row(forced),
+        Param::section(tl!("Rendering").to_string()),
         Param::new("feather", tl!("Feather Radius (pixels):").to_string(), ParamKind::number(Some(0.0), Some(250.0), 0.0, 1.0, 1)),
-        Param::new("antiAlias", tl!("Anti-aliased").to_string(), ParamKind::bool(true)),
+        Param::new("antiAlias", tl!("Anti-alias").to_string(), ParamKind::bool(true)),
     ]
 }
 
-/// Keeps a confirmed Fill Path's settings for the next opening. A swatch left at the foreground colour is not
-/// kept, so the next dialog follows the foreground of that moment.
+/// The Contents list, greyed as in Edit › Fill. Color… opens the Color Picker at the colour under `color`.
+fn fill_contents(app: &PhotocraftApp) -> Param {
+    let options = FILL_CONTENTS.iter().map(|(key, label)| (key.to_string(), tl!(label).to_string().into())).collect();
+    let history = app.session.active().is_some_and(photocraft_engine::history_source::fill_path_source_usable);
+    let mode = app.session.active().map(|st| st.doc.mode);
+    let greyed = mode.map_or(&[][..], photocraft_engine::fill_cmds::greyed_contents);
+    let greyed = FILL_CONTENTS.iter().map(|(key, _)| *key).filter(|key| greyed.contains(key) || *key == "history" && !history);
+    Param::new("contents", tl!("Contents:").to_string(), ParamKind::choice(options, Some("foreground".into())))
+        .separated_at(3)
+        .separated_at(4)
+        .disabled_options(greyed)
+        .option_picks_color("color", "color", tl!("Fill Color"))
+}
+
+/// Keeps a confirmed Fill Path's settings for the next opening. The colour is kept with Color… only, so the picker
+/// otherwise opens on the foreground of that moment. A Preserve Transparency the layer forced is not
+/// the user's choice: the one remembered before stays.
 fn remember_fill(app: &PhotocraftApp, ctx: &egui::Context, result: &ParamResult) {
-    let fg = app.session.tools.foreground;
-    let bytes = |c: [f32; 3]| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
     let mut values = ParamDialog::remembered(&fill_params(app), &result.fields);
-    if values.color("color").map(bytes) == Some(bytes([fg[0], fg[1], fg[2]])) {
+    if values.text("contents") != Some("color") {
         values.remove("color");
+    }
+    if !values.contains(PRESERVE)
+        && let Some(before) = remembered_preserve(ctx, &fill_memory())
+    {
+        values.set(PRESERVE, before);
     }
     set_saved_value(ctx, &fill_memory(), Some(values));
 }
@@ -186,6 +222,12 @@ fn open_with(app: &mut PhotocraftApp, command: &str, name: &str, subpaths: Optio
     let mut fields = DialogFields::new();
     match command {
         "select.toWorkPath" => {}
+        // Color… opens its picker on the foreground colour.
+        "path.fill" => {
+            let [r, g, b, _] = app.session.tools.foreground;
+            fields.set("name", name);
+            fields.set("color", FieldValue::Color([r, g, b]));
+        }
         // The shape's name is typed; the path it is defined from rides along.
         "edit.defineCustomShape" => fields.set("path", name),
         _ => fields.set("name", name),
@@ -308,14 +350,19 @@ fn command_params(app: &PhotocraftApp, result: &ParamResult) -> Option<Value> {
         }
         "path.fill" => {
             let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let [r, g, b] = f.color("color").unwrap_or([0.0; 3]);
-            json!({
+            let contents = f.text("contents").unwrap_or("foreground");
+            let mut fill = json!({
                 "name": name,
-                "color": format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b)),
+                "contents": contents,
                 "opacity": num("opacity", 100.0),
+                "preserveTransparency": f.bool(PRESERVE).unwrap_or(false),
                 "feather": round1(num("feather", 0.0)),
                 "antiAlias": f.bool("antiAlias").unwrap_or(true),
-            })
+            });
+            if let Some([r, g, b]) = f.color("color").filter(|_| contents == "color") {
+                fill["color"] = json!(format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b)));
+            }
+            fill
         }
         "path.stroke" => json!({"name": name, "tool": f.text("tool").unwrap_or("brush"), "simulatePressure": f.bool("simulatePressure").unwrap_or(false)}),
         "path.clippingPath.set" => json!({"name": name, "flatness": num("flatness", 0.0)}),
