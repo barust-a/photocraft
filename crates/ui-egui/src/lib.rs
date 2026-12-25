@@ -1764,3 +1764,6 @@ mod pattern_stamp_reset_defaults_tests;
 
 #[cfg(test)]
 mod save_copy_extension_case_tests;
+
+#[cfg(test)]
+mod layer_comps_delete_confirm_tests;
