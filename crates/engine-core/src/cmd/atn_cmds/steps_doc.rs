@@ -309,9 +309,8 @@ pub(super) fn convert_mode_from(d: &Descriptor) -> Mapped {
 
 const BITMAP_METHOD: &[(&str, &str)] = &[("Thrh", "threshold"), ("PtnD", "pattern"), ("DfnD", "diffusion")];
 
-/// Image › Mode › Bitmap. Its Output resolution resamples the image, keeping the print size,
-/// before the conversion; at the document's own resolution that is a no-op. Halftone screens
-/// and custom patterns stay unsupported.
+/// Image › Mode › Bitmap. Its Output resolution belongs to the conversion, which resamples the image itself. Halftone
+/// screens and custom patterns stay unsupported.
 fn bitmap_from(options: Option<&Descriptor>) -> Mapped {
     let Some(o) = options else { return none("image.mode.bitmap") };
     let method = match get_enum(o, "Mthd") {
@@ -321,11 +320,11 @@ fn bitmap_from(options: Option<&Descriptor>) -> Mapped {
             None => return Mapped::Unsupported { harmless: false },
         },
     };
-    let convert = ("image.mode.bitmap", json!({"method": method}));
-    match get_num(o, "Rslt") {
-        Some(r) => steps(vec![("image.imageSize", json!({"resolution": r, "resample": "bicubic", "keepPrintSize": true})), convert]),
-        None => steps(vec![convert]),
-    }
+    let params = match get_num(o, "Rslt") {
+        Some(resolution) => json!({"method": method, "resolution": resolution}),
+        None => json!({"method": method}),
+    };
+    steps(vec![("image.mode.bitmap", params)])
 }
 
 /// Whether the step `id` with `p` is a Bitmap conversion with Diffusion Dither and a chosen grain. The event has no
@@ -340,7 +339,11 @@ fn bitmap_to(p: &Value) -> Option<Descriptor> {
     if bitmap_seed_unsupported("image.mode.bitmap", p) {
         return None;
     }
-    Some(desc("null").with("T   ", D::Descriptor(desc("BtmM").with("Mthd", enm("Mthd", method)))))
+    let mut options = desc("BtmM");
+    if let Some(resolution) = p.get("resolution").filter(|r| !r.is_null()) {
+        options = options.with("Rslt", D::UnitFloat { unit: *b"#Rsl", value: resolution.as_f64()? });
+    }
+    Some(desc("null").with("T   ", D::Descriptor(options.with("Mthd", enm("Mthd", method)))))
 }
 
 /// Write mode classes and the native CMS conversion's layer policy: Flatten for a flattening

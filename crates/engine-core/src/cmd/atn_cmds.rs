@@ -272,6 +272,9 @@ mod smooth_canvas_bounds_tests;
 mod feather_canvas_bounds_tests;
 
 #[cfg(test)]
+mod bitmap_resolution_tests;
+
+#[cfg(test)]
 mod artboard_section_tests;
 
 #[cfg(test)]
